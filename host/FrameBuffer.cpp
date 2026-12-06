@@ -2189,17 +2189,17 @@ std::atomic<bool> g_captureLayerLogged{false};
 void logCaptureLayer(HandleType colorBuffer) {
     bool expected = false;
     if (g_captureLayerLogged.compare_exchange_strong(expected, true)) {
-        fprintf(stderr, "[nemu] NEMU_CAPTURE_LAYER active: streaming layer cb=%u\n",
+        fprintf(stderr, "[gfxstream] GFXSTREAM_CAPTURE_LAYER active: streaming layer cb=%u\n",
                 colorBuffer);
     }
 }
 
-// Nemu: when NEMU_CAPTURE_LAYER is set, skip host composition and stream the
+// When GFXSTREAM_CAPTURE_LAYER is set, skip host composition and stream the
 // largest layer (the app's surface) directly. The SurfaceFlinger present path
 // otherwise blocks the guest render thread waiting for a composed frame.
 bool isCaptureLayerEnabled() {
     static const bool enabled = [] {
-        const char* value = getenv("NEMU_CAPTURE_LAYER");
+        const char* value = getenv("GFXSTREAM_CAPTURE_LAYER");
         return value != nullptr && value[0] != '\0' && strcmp(value, "0") != 0;
     }();
     return enabled;
