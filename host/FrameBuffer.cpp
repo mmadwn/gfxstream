@@ -2076,6 +2076,45 @@ int FrameBuffer::getScreenshot(unsigned int nChannels, unsigned int* width, unsi
         return -1;
     }
 
+    // A streamed HWC layer has its own aspect ratio; scale it to fit the
+    // requested size instead of stretching it to the display dimensions.
+    if (m_captureLayerActive && displayId == 0) {
+        uint32_t cw = colorBuffer->getWidth();
+        uint32_t ch = colorBuffer->getHeight();
+        int maxW = desiredWidth > 0 ? desiredWidth : (int)w;
+        int maxH = desiredHeight > 0 ? desiredHeight : (int)h;
+        if (cw > 0 && ch > 0 && maxW > 0 && maxH > 0) {
+            double scale = std::min((double)maxW / cw, (double)maxH / ch);
+            int outW = std::max(1, (int)(cw * scale));
+            int outH = std::max(1, (int)(ch * scale));
+            int needed = nChannels * outW * outH;
+            // The gRPC probe call passes cPixels == 0 and expects the size
+            // fields filled even when it returns -2.
+            *width = outW;
+            *height = outH;
+            if (*cPixels < (size_t)needed) {
+                *cPixels = needed;
+                return -2;
+            }
+            *cPixels = needed;
+            GLenum format = nChannels == 3 ? GL_RGB : GL_RGBA;
+            Post scrCmd;
+            scrCmd.cmd = PostCmd::Screenshot;
+            scrCmd.screenshot.cb = colorBuffer.get();
+            scrCmd.screenshot.screenwidth = outW;
+            scrCmd.screenshot.screenheight = outH;
+            scrCmd.screenshot.format = format;
+            scrCmd.screenshot.type = GL_UNSIGNED_BYTE;
+            scrCmd.screenshot.rotation = SKIN_ROTATION_0;
+            scrCmd.screenshot.pixels = pixels;
+            scrCmd.screenshot.rect = Rect{{0, 0}, {0, 0}};
+            std::future<void> completeFuture = sendPostWorkerCmd(std::move(scrCmd));
+            mutex.unlock();
+            completeFuture.wait();
+            return 0;
+        }
+    }
+
     screenWidth = (desiredWidth == 0) ? w : desiredWidth;
     screenHeight = (desiredHeight == 0) ? h : desiredHeight;
 
@@ -2265,12 +2304,15 @@ bool FrameBuffer::compose(uint32_t bufferSize, void* buffer, bool needPost) {
         switch (composeDevice->version) {
             case 1: {
                 HandleType postHandle = composeDevice->targetHandle;
+                bool capture = false;
                 if (isCaptureLayerEnabled()) {
                     HandleType captureLayer = pickCaptureLayer(composeDevice);
                     if (captureLayer) {
                         postHandle = captureLayer;
+                        capture = true;
                     }
                 }
+                m_captureLayerActive = capture;
                 post(postHandle, true);
                 break;
             }
@@ -2278,12 +2320,15 @@ bool FrameBuffer::compose(uint32_t bufferSize, void* buffer, bool needPost) {
                 ComposeDevice_v2* composeDeviceV2 = (ComposeDevice_v2*)buffer;
                 if (is_pixel_fold || composeDeviceV2->displayId == 0) {
                     HandleType postHandle = composeDeviceV2->targetHandle;
-                    if (isCaptureLayerEnabled()) {
+                    bool capture = false;
+                    if (composeDeviceV2->displayId == 0 && isCaptureLayerEnabled()) {
                         HandleType captureLayer = pickCaptureLayer(composeDeviceV2);
                         if (captureLayer) {
                             postHandle = captureLayer;
+                            capture = true;
                         }
                     }
+                    m_captureLayerActive = capture;
                     post(postHandle, true);
                 }
                 break;

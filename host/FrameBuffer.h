@@ -783,6 +783,8 @@ class FrameBuffer : public android::base::EventNotificationSupport<FrameBufferCh
 
     EGLNativeWindowType m_subWin = {};
     HandleType m_lastPostedColorBuffer = 0;
+    // Set when the last post streamed an HWC layer instead of a composed target.
+    bool m_captureLayerActive = false;
     float m_zRot = 0;
     float m_px = 0;
     float m_py = 0;
