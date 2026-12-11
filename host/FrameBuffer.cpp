@@ -2083,8 +2083,13 @@ int FrameBuffer::getScreenshot(unsigned int nChannels, unsigned int* width, unsi
         uint32_t ch = colorBuffer->getHeight();
         int maxW = desiredWidth > 0 ? desiredWidth : (int)w;
         int maxH = desiredHeight > 0 ? desiredHeight : (int)h;
+        // Nemu: display-oriented frames keep the streamed layer's own aspect,
+        // scaled down only when it does not fit the requested (or client
+        // mmap) box, never upscaled.
+        const bool displayOriented = getenv("GFXSTREAM_DISPLAY_ORIENTED") != nullptr;
         if (cw > 0 && ch > 0 && maxW > 0 && maxH > 0) {
-            double scale = std::min((double)maxW / cw, (double)maxH / ch);
+            double fit = std::min((double)maxW / cw, (double)maxH / ch);
+            double scale = displayOriented ? std::min(1.0, fit) : fit;
             int outW = std::max(1, (int)(cw * scale));
             int outH = std::max(1, (int)(ch * scale));
             int needed = nChannels * outW * outH;
